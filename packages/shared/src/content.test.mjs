@@ -491,12 +491,14 @@ describe("LaTeX Markdown conversion", () => {
     expect(docToText(doc)).toContain("\\frac{a}{b}");
   });
 
-  test("keeps currency and escaped dollar pairs as literal text", () => {
-    const doc = markdownToDoc("Price: $100$; literal: \\$x$.");
+  test("round-trips numeric math and keeps escaped dollar signs literal", () => {
+    const doc = markdownToDoc("Value: $2$; literal: \\$x$.");
     const serialized = docToMarkdown(doc);
 
-    expect(doc.content[0]?.content?.some((node) => node.type === "inlineMath")).toBe(false);
-    expect(serialized).toBe("Price: \\$100\\$; literal: \\$x\\$.");
+    expect(doc.content[0].content.filter((node) => node.type === "inlineMath")).toEqual([
+      { type: "inlineMath", attrs: { latex: "2" } },
+    ]);
+    expect(serialized).toBe("Value: $2$; literal: \\$x\\$.");
     expect(markdownToDoc(serialized)).toEqual(doc);
   });
 

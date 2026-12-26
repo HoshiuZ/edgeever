@@ -14,13 +14,12 @@ describe("math delimiter recognition", () => {
     });
   });
 
-  test("leaves currency pairs as text and still finds a later formula", () => {
-    const text = "Price $100$ and $12.50$, then $x$";
-    expect(findInlineMathSpans(text)).toEqual([
-      { index: text.lastIndexOf("$x$"), raw: "$x$", latex: "x" },
-    ]);
-    expect(matchInlineMathSuffix("$100$")).toBeNull();
-    expect(matchInlineMathSuffix("$12,50$")).toBeNull();
+  test("recognizes numeric formulas and skips unpaired dollars", () => {
+    const text = "$0$ and $2$ and $12.50$, then $x$";
+    expect(findInlineMathSpans(text).map((span) => span.latex)).toEqual(["0", "2", "12.50", "x"]);
+    expect(matchInlineMathSuffix("$2$")).toEqual({ index: 0, raw: "$2$", latex: "2" });
+    expect(matchInlineMathSuffix("$12,50$")?.latex).toBe("12,50");
+    expect(matchInlineMathSuffix("Price: $100")).toBeNull();
   });
 
   test("does not treat double dollars as inline math", () => {

@@ -209,7 +209,7 @@ describe("checklist typing", () => {
 });
 
 describe("formula typing and pasting", () => {
-  test("turns $latex$ into inline math and leaves currency as text", () => {
+  test("turns symbolic and numeric formulas into inline math", () => {
     const editor = createEditor();
     typeText(editor, "Euler $e=mc^2$ and $100$.");
 
@@ -217,9 +217,11 @@ describe("formula typing and pasting", () => {
     expect(content).toEqual([
       { type: "text", text: "Euler " },
       { type: "inlineMath", attrs: { latex: "e=mc^2" } },
-      { type: "text", text: " and $100$." },
+      { type: "text", text: " and " },
+      { type: "inlineMath", attrs: { latex: "100" } },
+      { type: "text", text: "." },
     ]);
-    expect(docToMarkdown(editor.getJSON())).toBe("Euler $e=mc^2$ and \\$100\\$.");
+    expect(docToMarkdown(editor.getJSON())).toBe("Euler $e=mc^2$ and $100$.");
     editor.destroy();
   });
 
@@ -275,7 +277,9 @@ describe("formula typing and pasting", () => {
     expect(content[0].content).toEqual([
       { type: "text", text: "See " },
       { type: "inlineMath", attrs: { latex: "a+b" } },
-      { type: "text", text: " and $100$." },
+      { type: "text", text: " and " },
+      { type: "inlineMath", attrs: { latex: "100" } },
+      { type: "text", text: "." },
     ]);
     expect(content[1]).toMatchObject({ type: "blockMath", attrs: { latex: "c+d" } });
     expect(content[2]).toEqual({

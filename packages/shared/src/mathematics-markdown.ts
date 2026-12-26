@@ -32,9 +32,6 @@ const findClosingDelimiter = (source: string, delimiter: "$" | "$$", from: numbe
   return -1;
 };
 
-/** A dollar-wrapped number is currency, so it must not become a formula. */
-export const isCurrencyLatex = (latex: string) => /^\d+(?:[.,]\d+)?$/u.test(latex);
-
 export type InlineMathSpan = {
   index: number;
   raw: string;
@@ -54,7 +51,7 @@ const readInlineMathAt = (text: string, start: number): InlineMathSpan | null =>
   if (closing < 0 || text[closing + 1] === "$") return null;
 
   const latex = text.slice(start + 1, closing).trim();
-  if (!latex || latex.includes("\n") || isCurrencyLatex(latex)) return null;
+  if (!latex || latex.includes("\n")) return null;
 
   return {
     index: start,
@@ -63,18 +60,7 @@ const readInlineMathAt = (text: string, start: number): InlineMathSpan | null =>
   };
 };
 
-const skipConsumedDollars = (text: string, start: number) => {
-  if (isEscaped(text, start) || text.startsWith("$$", start)) return start + 1;
-
-  const closing = findClosingDelimiter(text, "$", start + 1);
-  if (closing < 0 || text[closing + 1] === "$") return start + 1;
-
-  const latex = text.slice(start + 1, closing).trim();
-  if (latex && !latex.includes("\n") && isCurrencyLatex(latex)) return closing + 1;
-  return start + 1;
-};
-
-/** Inline `$...$` spans in document order. Currency pairs are consumed and skipped. */
+/** Inline `$...$` spans in document order. */
 export const findInlineMathSpans = (text: string): InlineMathSpan[] => {
   const spans: InlineMathSpan[] = [];
   let index = 0;
@@ -85,7 +71,7 @@ export const findInlineMathSpans = (text: string): InlineMathSpan[] => {
 
     const span = readInlineMathAt(text, start);
     if (!span) {
-      index = skipConsumedDollars(text, start);
+      index = start + 1;
       continue;
     }
 
@@ -121,32 +107,9 @@ export const edgeEverInlineMathMarkdownTokenizer = {
   level: "inline" as const,
   start: (source: string) => source.indexOf("$"),
   tokenize: (source: string) => {
-    if (!source.startsWith("$") || source.startsWith("$$")) {
-      return undefined;
-    }
-
-    const closingIndex = findClosingDelimiter(source, "$", 1);
-    if (closingIndex < 0 || source[closingIndex + 1] === "$") {
-      return undefined;
-    }
-
-    const raw = source.slice(0, closingIndex + 1);
-    const latex = source.slice(1, closingIndex).trim();
-    if (!latex || latex.includes("\n")) {
-      return undefined;
-    }
-
-    // A dollar-wrapped number is overwhelmingly likely to be currency. Consume
-    // it as text so its closing delimiter cannot start a later math token.
-    if (isCurrencyLatex(latex)) {
-      return { type: "text", raw, text: raw };
-    }
-
-    return {
-      type: INLINE_MATH_NODE_TYPE,
-      raw,
-      latex,
-    };
+    const span = readInlineMathAt(source, 0);
+    if (!span) return undefined;
+    return { type: INLINE_MATH_NODE_TYPE, raw: span.raw, latex: span.latex };
   },
 };
 
