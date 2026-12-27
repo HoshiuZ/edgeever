@@ -25,6 +25,17 @@ installDesktopClipboardBridge();
 const DEVELOPMENT_PWA_RELOAD_KEY = "edgeever.dev-pwa-reset";
 const isDesktopRenderer = __EDGEEVER_DESKTOP_BUILD__ || window.edgeeverDesktop?.isAvailable === true;
 
+// Preserve this fork's numeric math default for hosted builds. Never override
+// a choice the user has already made on this device.
+if (import.meta.env.PROD && !isDesktopRenderer && window.location.protocol === "https:") {
+  try {
+    const key = "edgeever.editor.numericInlineMath";
+    if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, "true");
+  } catch {
+    // Restricted browsers can still change the preference for this session.
+  }
+}
+
 installChunkLoadRecovery({ desktop: isDesktopRenderer });
 
 const DesktopBootstrapReady = () => {

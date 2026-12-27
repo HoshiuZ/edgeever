@@ -18,6 +18,49 @@ const paragraphs = (page: Page) => page.evaluate(() => {
   return editor.getJSON().content.map((node) => node.type === "blockMath" ? "[blockMath]" : (node.content ?? []).map((child) => child.text ?? `[${child.type}]`).join(""));
 });
 
+test("numeric inline math is opt-in for typing and paste on this device", async ({ page }) => {
+  const title = `Numeric inline math ${Date.now()}`;
+  const memo = await createMemo(page, title, "Start");
+  try {
+    await page.goto("/settings?tab=editing");
+    const toggle = page.getByRole("switch", { name: "Treat numbers as inline math" });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await page.reload();
+    await expect(toggle).toBeChecked();
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "All notes", exact: true }).click();
+    await page.getByPlaceholder("Search notes").fill(title);
+    await page.locator(`[data-memo-id="${memo.id}"]`).locator("button").first().click();
+    const editor = page.locator(".ProseMirror[contenteditable='true']");
+    await editor.getByText("Start").click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" $2$");
+    await expect.poll(() => paragraphs(page)).toEqual(["Start [inlineMath]"]);
+    await editor.evaluate((target) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", " $0.5$ and $20");
+      target.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => paragraphs(page)).toEqual(["Start [inlineMath] [inlineMath] and $20"]);
+    await page.keyboard.press("ControlOrMeta+/");
+    const source = page.locator(".cm-content");
+    await expect(source).toBeVisible();
+    await source.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Next $3$");
+    await page.keyboard.press("ControlOrMeta+/");
+    await expect(editor.locator("[data-type='inline-math']")).toHaveCount(3);
+    await expect(editor).toContainText("$20");
+  } finally {
+    await page.request.delete(`/api/v1/memos/${memo.id}`);
+    await page.request.delete(`/api/v1/memos/${memo.id}?permanent=1`);
+  }
+});
+
 // Issue #719: the caret was moved back in front of a newly inserted formula.
 for (const kind of ["Inline", "Display"] as const) {
   test(`typing right after inserting a ${kind.toLowerCase()} formula continues after it`, async ({ page }) => {
@@ -58,6 +101,54 @@ for (const kind of ["Inline", "Display"] as const) {
     }
   });
 }
+
+test("custom formula shortcuts work in the settings preview and the visual editor", async ({ page }) => {
+  const title = `Formula shortcuts ${Date.now()}`;
+  const memo = await createMemo(page, title, "Start");
+  try {
+    await page.goto("/settings?tab=editing");
+    await page.getByRole("button", { name: "Formula shortcuts" }).click();
+    const dialog = page.getByRole("dialog");
+    const toggle = dialog.getByRole("switch", { name: "Enable custom shortcuts" });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await dialog.getByRole("button", { name: "Add shortcut" }).click();
+    await dialog.getByLabel("Trigger 5").fill("@a");
+    await dialog.getByLabel("LaTeX 5").fill("\\gamma");
+    const save = dialog.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toBeDisabled();
+    await dialog.getByLabel("Trigger 5").fill("@g");
+    await expect(save).toBeEnabled();
+    await dialog.locator("math-field").click();
+    await expect(dialog.locator("math-field")).toBeFocused();
+    await page.keyboard.type("@a", { delay: 50 });
+    await expect(dialog.locator("code").last()).toHaveText("\\alpha");
+    // Selecting a placeholder too early would swallow the rest of a native shortcut.
+    await page.keyboard.type("+sqrt2", { delay: 40 });
+    await expect(dialog.locator("code").last()).toHaveText("\\alpha+\\sqrt2");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("+sq3", { delay: 40 });
+    await expect(dialog.locator("code").last()).toHaveText("\\alpha+\\sqrt2+\\sqrt3");
+    await save.click();
+    await expect(dialog).toBeHidden();
+
+    await page.goto("/");
+    await page.getByRole("button", { name: "All notes", exact: true }).click();
+    await page.getByPlaceholder("Search notes").fill(title);
+    await page.locator(`[data-memo-id="${memo.id}"]`).locator("button").first().click();
+    await page.locator(".ProseMirror[contenteditable='true']").getByText("Start").click();
+    await page.keyboard.press("End");
+    await page.getByRole("button", { name: "Insert formula" }).click();
+    await dialog.locator("math-field").click();
+    await expect(dialog.locator("math-field")).toBeFocused();
+    await page.keyboard.type("@g+xsr+sq2", { delay: 50 });
+    await dialog.getByRole("button", { name: "Apply", exact: true }).click();
+    await expect.poll(() => outline(page)).toEqual(["Start[inline:\\gamma+x^2+\\sqrt2]"]);
+  } finally {
+    await page.request.delete(`/api/v1/memos/${memo.id}`);
+    await page.request.delete(`/api/v1/memos/${memo.id}?permanent=1`);
+  }
+});
 
 const clickFormula = async (page: Page, selector: string) => {
   // A real click on the rendered formula; Playwright's actionability check
