@@ -1,7 +1,6 @@
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import { EditorState } from "@tiptap/pm/state";
-import type { TiptapDoc } from "@edgeever/shared";
-import { editorMarkdownToDoc as markdownToDoc } from "../../lib/numeric-inline-math";
+import { markdownToDoc, type TiptapDoc } from "@edgeever/shared";
 import { docToEditableMarkdown } from "./editor-mode-content";
 
 const CURSOR_MARKER = "\uE000EDGEEVERCURSOR\uE001";

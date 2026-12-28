@@ -7,11 +7,10 @@ import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import "katex/contrib/mhchem";
 import {
   edgeEverBlockMathMarkdownTokenizer,
-  createInlineMathMarkdownTokenizer,
+  edgeEverInlineMathMarkdownTokenizer,
   findInlineMathSpans,
   matchBlockMathText,
   matchInlineMathSuffix,
-  renderInlineMath,
 } from "./mathematics-markdown";
 
 export {
@@ -22,7 +21,6 @@ export {
 export type EdgeEverMathematicsClickHandler = (node: ProseMirrorNode, pos: number) => void;
 
 export type CreateEdgeEverMathematicsOptions = {
-  numericInlineMath?: () => boolean;
   onInlineClick?: EdgeEverMathematicsClickHandler;
   onBlockClick?: EdgeEverMathematicsClickHandler;
 };
@@ -41,17 +39,15 @@ const placeCaretAfterBlock = (tr: Transaction, posAfterBlock: number) => {
   tr.setSelection(TextSelection.create(tr.doc, posAfterBlock + 1));
 };
 
-const createEdgeEverInlineMath = (numericInlineMath?: () => boolean) => InlineMath.extend({
-  markdownTokenizer: createInlineMathMarkdownTokenizer(numericInlineMath),
-  renderMarkdown: (node) => renderInlineMath(node.attrs?.latex || ""),
+const EdgeEverInlineMath = InlineMath.extend({
+  markdownTokenizer: edgeEverInlineMathMarkdownTokenizer,
 
   // Stored notes use `$latex$`. TipTap's own rule treats `$$latex$$` as inline math.
   addInputRules() {
     return [
       new InputRule({
         find: (text) => {
-          if (!text.endsWith("$")) return null;
-          const span = matchInlineMathSuffix(text, numericInlineMath?.());
+          const span = matchInlineMathSuffix(text);
           if (!span) return null;
           return { index: span.index, text: span.raw, data: { latex: span.latex } };
         },
@@ -67,7 +63,7 @@ const createEdgeEverInlineMath = (numericInlineMath?: () => boolean) => InlineMa
   addPasteRules() {
     return [
       new PasteRule({
-        find: (text) => findInlineMathSpans(text, numericInlineMath?.()).map((span) => ({
+        find: (text) => findInlineMathSpans(text).map((span) => ({
           index: span.index,
           text: span.raw,
           data: { latex: span.latex },
@@ -161,5 +157,5 @@ const katexOptions = {
 /** Fresh extension instances for each TipTap editor or Markdown manager. */
 export const createEdgeEverMathematics = (options: CreateEdgeEverMathematicsOptions = {}) => [
   EdgeEverBlockMath.configure({ katexOptions, onClick: options.onBlockClick }),
-  createEdgeEverInlineMath(options.numericInlineMath).configure({ katexOptions, onClick: options.onInlineClick }),
+  EdgeEverInlineMath.configure({ katexOptions, onClick: options.onInlineClick }),
 ];

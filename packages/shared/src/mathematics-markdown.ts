@@ -32,32 +32,13 @@ const findClosingDelimiter = (source: string, delimiter: "$" | "$$", from: numbe
   return -1;
 };
 
-/** Treat dollar-wrapped numbers as currency by default. */
+/** A dollar-wrapped number is currency, so it must not become a formula. */
 export const isCurrencyLatex = (latex: string) => /^\d+(?:[.,]\d+)?$/u.test(latex);
-
-// An explicit numeric math node must survive a trip through Markdown even if
-// the next reader uses the currency default. Braces are an invisible TeX group.
-export const renderInlineMath = (latex: string) =>
-  "$" + (isCurrencyLatex(latex) ? "{" + latex + "}" : latex) + "$";
 
 export type InlineMathSpan = {
   index: number;
   raw: string;
   latex: string;
-};
-
-// A price can precede another price or a formula. In "$20, $2$" the second
-// dollar opens the formula. Keep arithmetic such as "$2 - 3$" intact.
-const startsWithPrice = (body: string, next: string | undefined) => {
-  const amount = /^\d+(?:[.,]\d+)?/u.exec(body);
-  if (!amount) return false;
-  const rest = body.slice(amount[0].length);
-  if (/^\s*[,;:，。；：、/–—-]\s*$/u.test(rest)) return true;
-  if (!/^(?:[\s,.;:，。；：]|\p{Script=Han})[\p{L}\s,.;:，。；：]*$/u.test(rest)) return false;
-  // Avoid consuming prose ("$20 and $30") without ruling out short products
-  // such as "$2 xy $" at the caret.
-  return /(?:\p{L}{3}\s+|\p{Script=Han}\s*)$/u.test(rest)
-    || (/\S/u.test(next ?? "") && /\p{L}{2}\s+$/u.test(rest));
 };
 
 const readInlineMathAt = (text: string, start: number): InlineMathSpan | null => {
@@ -72,9 +53,8 @@ const readInlineMathAt = (text: string, start: number): InlineMathSpan | null =>
   const closing = findClosingDelimiter(text, "$", start + 1);
   if (closing < 0 || text[closing + 1] === "$") return null;
 
-  const body = text.slice(start + 1, closing);
-  const latex = body.trim();
-  if (!latex || body.includes("\n") || startsWithPrice(body, text[closing + 1])) return null;
+  const latex = text.slice(start + 1, closing).trim();
+  if (!latex || latex.includes("\n") || isCurrencyLatex(latex)) return null;
 
   return {
     index: start,
@@ -83,8 +63,19 @@ const readInlineMathAt = (text: string, start: number): InlineMathSpan | null =>
   };
 };
 
-/** Always consume both delimiters, even when a currency pair stays as text. */
-export const findInlineMathSpans = (text: string, numericInlineMath = false): InlineMathSpan[] => {
+const skipConsumedDollars = (text: string, start: number) => {
+  if (isEscaped(text, start) || text.startsWith("$$", start)) return start + 1;
+
+  const closing = findClosingDelimiter(text, "$", start + 1);
+  if (closing < 0 || text[closing + 1] === "$") return start + 1;
+
+  const latex = text.slice(start + 1, closing).trim();
+  if (latex && !latex.includes("\n") && isCurrencyLatex(latex)) return closing + 1;
+  return start + 1;
+};
+
+/** Inline `$...$` spans in document order. Currency pairs are consumed and skipped. */
+export const findInlineMathSpans = (text: string): InlineMathSpan[] => {
   const spans: InlineMathSpan[] = [];
   let index = 0;
 
@@ -94,11 +85,11 @@ export const findInlineMathSpans = (text: string, numericInlineMath = false): In
 
     const span = readInlineMathAt(text, start);
     if (!span) {
-      index = start + 1;
+      index = skipConsumedDollars(text, start);
       continue;
     }
 
-    if (numericInlineMath || !isCurrencyLatex(span.latex)) spans.push(span);
+    spans.push(span);
     index = span.index + span.raw.length;
   }
 
@@ -106,8 +97,8 @@ export const findInlineMathSpans = (text: string, numericInlineMath = false): In
 };
 
 /** The inline formula that ends at the caret, if the closing `$` was just typed. */
-export const matchInlineMathSuffix = (text: string, numericInlineMath = false): InlineMathSpan | null => {
-  const span = findInlineMathSpans(text, numericInlineMath).at(-1);
+export const matchInlineMathSuffix = (text: string): InlineMathSpan | null => {
+  const span = findInlineMathSpans(text).at(-1);
   if (!span || span.index + span.raw.length !== text.length) return null;
   return span;
 };
@@ -125,26 +116,39 @@ export const matchBlockMathText = (text: string): { latex: string } | null => {
   return { latex };
 };
 
-export const createInlineMathMarkdownTokenizer = (numericInlineMath?: () => boolean) => ({
+export const edgeEverInlineMathMarkdownTokenizer = {
   name: INLINE_MATH_NODE_TYPE,
   level: "inline" as const,
   start: (source: string) => source.indexOf("$"),
   tokenize: (source: string) => {
-    const span = readInlineMathAt(source, 0);
-    if (!span) return undefined;
-    const { raw, latex } = span;
-    if (isCurrencyLatex(latex) && !numericInlineMath?.()) {
+    if (!source.startsWith("$") || source.startsWith("$$")) {
+      return undefined;
+    }
+
+    const closingIndex = findClosingDelimiter(source, "$", 1);
+    if (closingIndex < 0 || source[closingIndex + 1] === "$") {
+      return undefined;
+    }
+
+    const raw = source.slice(0, closingIndex + 1);
+    const latex = source.slice(1, closingIndex).trim();
+    if (!latex || latex.includes("\n")) {
+      return undefined;
+    }
+
+    // A dollar-wrapped number is overwhelmingly likely to be currency. Consume
+    // it as text so its closing delimiter cannot start a later math token.
+    if (isCurrencyLatex(latex)) {
       return { type: "text", raw, text: raw };
     }
 
     return {
       type: INLINE_MATH_NODE_TYPE,
       raw,
-      latex: latex.startsWith("{") && latex.endsWith("}") && isCurrencyLatex(latex.slice(1, -1))
-        ? latex.slice(1, -1) : latex,
+      latex,
     };
   },
-});
+};
 
 export const edgeEverBlockMathMarkdownTokenizer = {
   name: BLOCK_MATH_NODE_TYPE,
@@ -173,7 +177,7 @@ export const edgeEverBlockMathMarkdownTokenizer = {
   },
 };
 
-const createMarkdownInlineMath = (numericInlineMath: boolean) => Node.create({
+const MarkdownInlineMath = Node.create({
   name: INLINE_MATH_NODE_TYPE,
   group: "inline",
   inline: true,
@@ -202,8 +206,8 @@ const createMarkdownInlineMath = (numericInlineMath: boolean) => Node.create({
     attrs: { latex: token.latex },
   }),
 
-  renderMarkdown: (node) => renderInlineMath(node.attrs?.latex || ""),
-  markdownTokenizer: createInlineMathMarkdownTokenizer(() => numericInlineMath),
+  renderMarkdown: (node) => `$${node.attrs?.latex || ""}$`,
+  markdownTokenizer: edgeEverInlineMathMarkdownTokenizer,
 });
 
 const MarkdownBlockMath = Node.create({
@@ -239,7 +243,7 @@ const MarkdownBlockMath = Node.create({
 });
 
 /** Math nodes for Markdown parsing/serialization without the browser-only KaTeX renderer. */
-export const createEdgeEverMarkdownMathematics = (numericInlineMath = false) => [
+export const createEdgeEverMarkdownMathematics = () => [
   MarkdownBlockMath.configure(),
-  createMarkdownInlineMath(numericInlineMath),
+  MarkdownInlineMath.configure(),
 ];

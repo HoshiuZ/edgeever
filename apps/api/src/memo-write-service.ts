@@ -240,7 +240,7 @@ export const createMemoRecord = retryAtTableCutover(async (
   const contentMarkdown = input.contentMarkdown ?? "";
   const contentJson = input.contentJson && typeof input.contentJson === "object"
     ? input.contentJson as TiptapDoc
-    : markdownToDoc(contentMarkdown, { numericInlineMath: true });
+    : markdownToDoc(contentMarkdown);
   const contentText = docToText(contentJson);
   const title = normalizeMemoTitle(input.title);
   const excerpt = createExcerpt(contentText);
@@ -529,7 +529,7 @@ export const updateMemoRecord = retryAtTableCutover(async (
     input.contentJson !== undefined
       ? input.contentJson
       : input.contentMarkdown !== undefined
-        ? markdownToDoc(input.contentMarkdown, { numericInlineMath: true })
+        ? markdownToDoc(input.contentMarkdown)
         : currentContentJson;
   let contentMarkdown =
     input.contentMarkdown !== undefined

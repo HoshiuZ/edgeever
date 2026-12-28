@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { MathfieldElement } from "mathlive";
-import { readMathShortcuts } from "@/lib/math-shortcuts";
-import { installMathShortcuts } from "./math-live-shortcuts";
 import "./math-visual-input.css";
 import placeholderStyles from "./mathlive-placeholder.css?inline";
 
 export const MathVisualInput = ({
-  id, value, label, loadingLabel, language, hint, onChange, onLoadError, previewShortcuts,
+  id, value, label, loadingLabel, language, hint, onChange, onLoadError,
 }: {
   id: string;
   value: string;
@@ -14,16 +12,15 @@ export const MathVisualInput = ({
   loadingLabel: string;
   language: string;
   hint?: string;
-  previewShortcuts?: Record<string, string>;
   onChange: (value: string) => void;
   onLoadError: () => void;
 }) => {
   const hostRef = useRef<HTMLDivElement>(null);
   const keyboardHostRef = useRef<HTMLDivElement>(null);
-  const [activeField, setActiveField] = useState<MathfieldElement | null>(null);
-  const preview = previewShortcuts !== undefined;
+  const fieldRef = useRef<MathfieldElement | null>(null);
   const latestRef = useRef({ value, onChange, onLoadError });
   latestRef.current = { value, onChange, onLoadError };
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +57,7 @@ export const MathVisualInput = ({
       if (field.shadowRoot) slotObserver.observe(field.shadowRoot, { childList: true, subtree: true });
       markInputSlots();
       field.menuItems = [];
+      fieldRef.current = field;
       if (field.getValue("latex-expanded") !== latestRef.current.value) handleInput();
 
       // Keep the keyboard inside Radix's modal focus/pointer boundary.
@@ -93,12 +91,11 @@ export const MathVisualInput = ({
         keyboard.container = null;
         field.removeEventListener("input", handleInput);
         field.remove();
+        fieldRef.current = null;
       };
-      setActiveField(field);
-      if (!preview) {
-        field.focus();
-        keyboard.show();
-      }
+      setReady(true);
+      field.focus();
+      keyboard.show();
       resizeKeyboard();
     }).catch((error: unknown) => {
       dispose?.();
@@ -106,24 +103,16 @@ export const MathVisualInput = ({
       if (!cancelled) latestRef.current.onLoadError();
     });
     return () => { cancelled = true; dispose?.(); };
-  }, [id, label, language, preview]);
+  }, [id, label, language]);
 
   useEffect(() => {
-    if (!activeField?.isConnected) return;
-    if (previewShortcuts) return installMathShortcuts(activeField, previewShortcuts);
-    const { enabled, rules } = readMathShortcuts();
-    if (enabled) return installMathShortcuts(activeField, Object.fromEntries(rules.map(({ trigger, latex }) => [trigger, latex])));
-  }, [activeField, previewShortcuts]);
-
-  useEffect(() => {
-    if (activeField?.isConnected && activeField.getValue("latex-expanded") !== value) {
-      activeField.setValue(value, { silenceNotifications: true });
-    }
-  }, [value, activeField]);
+    const field = fieldRef.current;
+    if (field && field.getValue("latex-expanded") !== value) field.setValue(value, { silenceNotifications: true });
+  }, [value, ready]);
 
   return (
     <div className="edgeever-math-visual-input space-y-2">
-      {!activeField && <p role="status" className="text-xs text-slate-500">{loadingLabel}</p>}
+      {!ready && <p role="status" className="text-xs text-slate-500">{loadingLabel}</p>}
       <div ref={hostRef} />
       {hint && <p role="status" className="text-xs leading-5 text-slate-500">{hint}</p>}
       <div ref={keyboardHostRef} className="relative w-full overflow-hidden rounded-md" />
